@@ -20,9 +20,24 @@ Todo dia às 8h → Clima de hoje → Lugares no OpenStreetMap → Filtrar e sor
 | **Montar mensagem** | Confere se a IA só usou lugares da lista. Se ela falhar, entra um **plano B por regras**. Monta a mensagem em HTML. |
 | **Send a text message** | Envia o roteiro no Telegram, com horário e link do Google Maps de cada parada. |
 
+## Estrutura do repositório
+
+```
+role-do-dia/
+├── README.md
+├── workflows/
+│   └── role-do-dia.json        # workflow para importar no n8n
+├── code/
+│   ├── filtrar-e-sortear.js    # código do nó "Filtrar e sortear"
+│   └── montar-mensagem.js      # código do nó "Montar mensagem"
+└── docs/                       # prints do canvas e da mensagem no Telegram
+```
+
+Os arquivos em `code/` são cópias para facilitar a leitura. O n8n executa o código que está dentro do JSON, então ao mudar um, atualize o outro.
+
 ## Como usar
 
-1. No n8n, vá em **Workflows → Import from File** e escolha [`workflow/role-do-dia.json`](workflow/role-do-dia.json).
+1. No n8n, vá em **Workflows → Import from File** e escolha [`workflows/role-do-dia.json`](workflows/role-do-dia.json).
 2. Crie as credenciais:
    - **Gemini**: credencial *Header Auth* com nome `x-goog-api-key` e sua chave do [Google AI Studio](https://aistudio.google.com/apikey). Selecione-a no nó **Gemini escolhe**.
    - **Telegram**: credencial *Telegram API* com o token do seu bot (crie um com o [@BotFather](https://t.me/BotFather)). Selecione-a no nó **Send a text message**.
