@@ -1,0 +1,269 @@
+{
+  "name": "Rolê do dia (inspirado no PorAI)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "01b514f2-8667-4e8e-8827-695cb8ed740b",
+      "name": "Todo dia às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "-30.0346"
+            },
+            {
+              "name": "longitude",
+              "value": "-51.2177"
+            },
+            {
+              "name": "daily",
+              "value": "precipitation_probability_max,temperature_2m_max"
+            },
+            {
+              "name": "timezone",
+              "value": "America/Sao_Paulo"
+            },
+            {
+              "name": "forecast_days",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3c1323a1-dfaa-4ecb-add1-b1467c2faff8",
+      "name": "Clima de hoje",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://overpass-api.de/api/interpreter",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "role-do-dia-n8n (projeto pessoal de estudo)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "data",
+              "value": "[out:json][timeout:60];\n(\n  nwr[\"amenity\"~\"^(cafe|cinema|arts_centre)$\"][\"name\"](-30.2576,-51.3000,-29.9050,-51.0100);\n  nwr[\"tourism\"~\"^(museum|gallery)$\"][\"name\"](-30.2576,-51.3000,-29.9050,-51.0100);\n  nwr[\"leisure\"=\"park\"][\"name\"](-30.2576,-51.3000,-29.9050,-51.0100);\n);\nout tags center;"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "07a0267a-e460-4136-9cc9-c80ec177ccda",
+      "name": "Lugares no OpenStreetMap",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Regras antes da IA: clima decide o que entra, e só ~15 candidatos seguem para o Gemini.\nconst clima = $('Clima de hoje').first().json.daily;\nconst chuva = clima.precipitation_probability_max[0];\nconst tempMax = clima.temperature_2m_max[0];\nconst chuvoso = chuva >= 60;\n\nconst elementos = $input.first().json.elements || [];\n\nfunction categoria(tags) {\n  if (tags.amenity === 'cafe') return 'café';\n  if (tags.amenity === 'cinema') return 'cinema';\n  if (tags.amenity === 'arts_centre') return 'centro cultural';\n  if (tags.tourism === 'museum') return 'museu';\n  if (tags.tourism === 'gallery') return 'galeria';\n  if (tags.leisure === 'park') return 'parque';\n  return null;\n}\n\nconst lugares = elementos\n  .map((el) => {\n    const tags = el.tags || {};\n    const lat = el.lat ?? el.center?.lat;\n    const lon = el.lon ?? el.center?.lon;\n    return {\n      id: `${el.type}/${el.id}`,\n      nome: tags.name,\n      categoria: categoria(tags),\n      ao_ar_livre: tags.leisure === 'park',\n      horario: tags.opening_hours || null,\n      cadeira_de_rodas: tags.wheelchair || null,\n      lat,\n      lon,\n    };\n  })\n  .filter((l) => l.nome && l.categoria && l.lat && l.lon)\n  .filter((l) => !(chuvoso && l.ao_ar_livre));\n\n// Sorteia até 3 lugares de cada categoria para variar o roteiro a cada dia.\nfunction sortear(lista, n) {\n  return [...lista].sort(() => Math.random() - 0.5).slice(0, n);\n}\nconst porCategoria = {};\nfor (const l of lugares) (porCategoria[l.categoria] ??= []).push(l);\nconst candidatos = Object.values(porCategoria).flatMap((lista) => sortear(lista, 3));\n\nconst listaTexto = candidatos\n  .map((c) => `- id=${c.id} | ${c.nome} | ${c.categoria} | horário: ${c.horario ?? 'desconhecido'}`)\n  .join('\\n');\n\nconst prompt = `Você monta passeios em Porto Alegre. Hoje: máxima de ${tempMax}°C, ${chuva}% de chance de chuva.\nEscolha EXATAMENTE 3 lugares da lista abaixo para um passeio de uma tarde, variando as categorias.\nUse apenas ids da lista; não invente lugares. Para cada um, escreva um motivo curto (uma frase) em português.\nResponda só com JSON no formato {\"titulo\": \"...\", \"paradas\": [{\"id\": \"...\", \"motivo\": \"...\"}]}.\n\nLugares:\n${listaTexto}`;\n\nreturn [{ json: { chuva, tempMax, chuvoso, totalLugares: lugares.length, candidatos, prompt } }];\n"
+      },
+      "id": "73c9bb4e-03db-4213-a669-54ac137ce847",
+      "name": "Filtrar e sortear",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "d6e16371-7c33-43fc-ab1b-a58ec1022107",
+      "name": "Gemini escolhe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Header Auth account 9"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "SEU_CHAT_ID_DO_TELEGRAM",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        0
+      ],
+      "id": "05f0fb22-3765-4dc6-b010-a28812939c75",
+      "name": "Send a text message",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Confere a resposta da IA contra a lista de candidatos e monta o e-mail.\n// Se a IA falhar ou responder fora do formato, entra o plano B por regras.\nconst dados = $('Filtrar e sortear').first().json;\nconst porId = Object.fromEntries(dados.candidatos.map((c) => [c.id, c]));\n\nlet titulo = 'Seu rolê de hoje';\nlet paradas = [];\nlet origem = 'IA (Gemini)';\n\ntry {\n  const texto = $input.first().json.candidates[0].content.parts[0].text;\n  const resposta = JSON.parse(texto);\n  titulo = resposta.titulo || titulo;\n  paradas = (resposta.paradas || [])\n    .filter((p) => porId[p.id]) // descarta qualquer lugar que a IA tenha inventado\n    .map((p) => ({ ...porId[p.id], motivo: p.motivo }));\n} catch (erro) {\n  paradas = [];\n}\n\nif (paradas.length < 3) {\n  origem = 'plano B por regras (a IA não respondeu como esperado)';\n  const usadas = new Set();\n  paradas = dados.candidatos\n    .filter((c) => (usadas.has(c.categoria) ? false : usadas.add(c.categoria)))\n    .slice(0, 3)\n    .map((c) => ({ ...c, motivo: `Uma opção de ${c.categoria} para variar o passeio.` }));\n}\n\n// O Telegram interpreta a mensagem como HTML: &, < e > em nomes ou no texto da IA quebrariam o envio.\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst linhas = paradas.map((p, i) => {\n  const mapa = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;\n  return `<b>${i + 1}. ${esc(p.nome)}</b> · ${esc(p.categoria)}\n<i>${esc(p.motivo)}</i>\n🕒 ${esc(p.horario ?? 'confira antes de ir')}\n📍 <a href=\"${esc(mapa)}\">ver no mapa</a>`;\n});\n\nconst avisoChuva = dados.chuvoso\n  ? '☔ Previsão de chuva: o roteiro tem só lugares cobertos.'\n  : '☀️ Sem previsão forte de chuva: parques entraram na seleção.';\n\nconst texto = `<b>${esc(titulo)}</b>\n\n🌡️ Máxima de ${dados.tempMax}°C · ${dados.chuva}% de chance de chuva\n${avisoChuva}\n\n${linhas.join('\\n\\n')}\n\n<i>Escolhido entre ${dados.totalLugares} lugares do OpenStreetMap. Seleção: ${esc(origem)}.</i>\n\nO que achou do rolê de hoje?`;\n\nreturn [{ json: { assunto: `Rolê do dia: ${titulo}`, texto } }];"
+      },
+      "id": "7baee6c6-c49f-4299-bc1f-033c00426e83",
+      "name": "Montar mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Todo dia às 8h": {
+      "main": [
+        [
+          {
+            "node": "Clima de hoje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clima de hoje": {
+      "main": [
+        [
+          {
+            "node": "Lugares no OpenStreetMap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lugares no OpenStreetMap": {
+      "main": [
+        [
+          {
+            "node": "Filtrar e sortear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar e sortear": {
+      "main": [
+        [
+          {
+            "node": "Gemini escolhe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini escolhe": {
+      "main": [
+        [
+          {
+            "node": "Montar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "executionTimeout": -1,
+    "availableInMCP": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
